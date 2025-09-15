@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #222;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: white;
+        }
+
+        .game-container {
+            text-align: center;
+            background: #333;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+
+        h1 {
+            margin-bottom: 20px;
+            color: #4CAF50;
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        canvas {
+            border: 2px solid #4CAF50;
+            background: #111;
+            display: block;
+            margin: 0 auto 20px;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+
+        button:hover {
+            background: #45a049;
+        }
+
+        .instructions {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #ccc;
+        }
+
+        .game-over, .level-complete {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            border: 2px solid #4CAF50;
+            z-index: 100;
+        }
+
+        .level-complete {
+            border-color: #FFD700;
+            color: #FFD700;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>🐍 Snake Game</h1>
+        
+        <div class="game-info">
+            <div>Score: <span id="score">0</span></div>
+            <div>Level: <span id="level">Easy</span></div>
+            <div>Target: <span id="target">15</span></div>
+        </div>
+
+        <canvas id="gameCanvas" width="1200" height="400"></canvas>
+
+        <button onclick="startGame()" id="startBtn">Start Game</button>
+        <button onclick="resetGame()">Reset</button>
+
+        <div class="instructions">
+            <p>Use arrow keys or WASD to move</p>
+            <p>Eat food to grow and increase score</p>
+            <p>Complete targets to advance difficulty!</p>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const levelElement = document.getElementById('level');
+        const targetElement = document.getElementById('target');
+        const startBtn = document.getElementById('startBtn');
+
+        const GRID_SIZE = 20;
+        const CANVAS_WIDTH = canvas.width;
+        const CANVAS_HEIGHT = canvas.height;
+
+        // Difficulty levels - speeds tuned for target completion times
+        const LEVELS = [
+            { name: 'Easy', speed: 200, target: 15, color: '#4CAF50' },    // ~2 minutes
+            { name: 'Medium', speed: 130, target: 25, color: '#FF9800' },  // ~5 minutes  
+            { name: 'Hard', speed: 90, target: 35, color: '#F44336' }      // ~7 minutes
+        ];
+
+        let gameState = {
+            snake: [{ x: 200, y: 200 }],
+            direction: { x: 0, y: 0 },
+            food: { x: 0, y: 0 },
+            score: 0,
+            currentLevel: 0,
+            gameRunning: false,
+            gameLoop: null
+        };
+
+        function initGame() {
+            resetSnake();
+            updateUI();
+            generateFood();
+            draw();
+            setupControls();
+        }
+
+        function setupControls() {
+            document.addEventListener('keydown', handleKeyPress);
+        }
+
+        function handleKeyPress(event) {
+            if (!gameState.gameRunning) return;
+
+            const key = event.key.toLowerCase();
+            let newDirection = { ...gameState.direction };
+
+            switch (key) {
+                case 'arrowup':
+                case 'w':
+                    if (gameState.direction.y === 0) {
+                        newDirection = { x: 0, y: -GRID_SIZE };
+                    }
+                    break;
+                case 'arrowdown':
+                case 's':
+                    if (gameState.direction.y === 0) {
+                        newDirection = { x: 0, y: GRID_SIZE };
+                    }
+                    break;
+                case 'arrowleft':
+                case 'a':
+                    if (gameState.direction.x === 0) {
+                        newDirection = { x: -GRID_SIZE, y: 0 };
+                    }
+                    break;
+                case 'arrowright':
+                case 'd':
+                    if (gameState.direction.x === 0) {
+                        newDirection = { x: GRID_SIZE, y: 0 };
+                    }
+                    break;
+            }
+            gameState.direction = newDirection;
+        }
+
+        function startGame() {
+            if (gameState.gameRunning) return;
+            
+            gameState.gameRunning = true;
+            gameState.direction = { x: GRID_SIZE, y: 0 };
+            startBtn.textContent = 'Playing...';
+            startBtn.disabled = true;
+            
+            gameState.gameLoop = setInterval(gameUpdate, LEVELS[gameState.currentLevel].speed);
+        }
+
+        function gameUpdate() {
+            if (!gameState.gameRunning) return;
+
+            moveSnake();
+            
+            if (checkCollision()) {
+                gameOver();
+                return;
+            }
+            
+            if (checkFoodCollision()) {
+                gameState.score++;
+                updateUI();
+                generateFood();
+                
+                // Check if level target reached
+                if (gameState.score >= LEVELS[gameState.currentLevel].target) {
+                    levelComplete();
+                    return;
+                }
+            } else {
+                gameState.snake.pop(); // Remove tail if no food eaten
+            }
+            
+            draw();
+        }
+
+        function moveSnake() {
+            const head = { ...gameState.snake[0] };
+            head.x += gameState.direction.x;
+            head.y += gameState.direction.y;
+            gameState.snake.unshift(head);
+        }
+
+        function checkCollision() {
+            const head = gameState.snake[0];
+            
+            // Wall collision
+            if (head.x < 0 || head.x >= CANVAS_WIDTH || head.y < 0 || head.y >= CANVAS_HEIGHT) {
+                return true;
+            }
+            
+            // Self collision
+            for (let i = 1; i < gameState.snake.length; i++) {
+                if (head.x === gameState.snake[i].x && head.y === gameState.snake[i].y) {
+                    return true;
+                }
+            }
+            
+            return false;
+        }
+
+        function checkFoodCollision() {
+            const head = gameState.snake[0];
+            return head.x === gameState.food.x && head.y === gameState.food.y;
+        }
+
+        function generateFood() {
+            let foodPosition;
+            do {
+                foodPosition = {
+                    x: Math.floor(Math.random() * (CANVAS_WIDTH / GRID_SIZE)) * GRID_SIZE,
+                    y: Math.floor(Math.random() * (CANVAS_HEIGHT / GRID_SIZE)) * GRID_SIZE
+                };
+            } while (gameState.snake.some(segment => 
+                segment.x === foodPosition.x && segment.y === foodPosition.y
+            ));
+            
+            gameState.food = foodPosition;
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.fillStyle = '#111';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            
+            // Draw snake
+            gameState.snake.forEach((segment, index) => {
+                ctx.fillStyle = index === 0 ? '#FF6B6B' : '#4CAF50'; // Head is red, body is green
+                ctx.fillRect(segment.x, segment.y, GRID_SIZE - 2, GRID_SIZE - 2);
+                
+                // Add border for better visibility
+                ctx.strokeStyle = index === 0 ? '#FF4444' : '#2E7D32';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(segment.x, segment.y, GRID_SIZE - 2, GRID_SIZE - 2);
+            });
+            
+            // Draw food
+            ctx.fillStyle = '#FFD700';
+            ctx.fillRect(gameState.food.x, gameState.food.y, GRID_SIZE - 2, GRID_SIZE - 2);
+            ctx.strokeStyle = '#FFA000';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(gameState.food.x, gameState.food.y, GRID_SIZE - 2, GRID_SIZE - 2);
+        }
+
+        function levelComplete() {
+            gameState.gameRunning = false;
+            clearInterval(gameState.gameLoop);
+            
+            if (gameState.currentLevel < LEVELS.length - 1) {
+                // Advance to next level
+                gameState.currentLevel++;
+                showLevelComplete();
+            } else {
+                // Game completed
+                showGameComplete();
+            }
+        }
+
+        function showLevelComplete() {
+            const overlay = document.createElement('div');
+            overlay.className = 'level-complete';
+            overlay.innerHTML = `
+                <h2>🎉 Level Complete! 🎉</h2>
+                <p>You completed ${LEVELS[gameState.currentLevel - 1].name} level!</p>
+                <p>Score: ${gameState.score}</p>
+                <p>Next: ${LEVELS[gameState.currentLevel].name} level</p>
+                <button onclick="continueToNextLevel(this.parentElement)">Continue</button>
+            `;
+            document.body.appendChild(overlay);
+        }
+
+        function showGameComplete() {
+            const overlay = document.createElement('div');
+            overlay.className = 'level-complete';
+            overlay.innerHTML = `
+                <h2>🏆 Congratulations! 🏆</h2>
+                <p>You completed ALL difficulty levels!</p>
+                <p>Final Score: ${gameState.score}</p>
+                <p>You are a Snake Master!</p>
+                <button onclick="resetGame(); this.parentElement.remove();">Play Again</button>
+            `;
+            document.body.appendChild(overlay);
+        }
+
+        function continueToNextLevel(overlay) {
+            overlay.remove();
+            resetSnake();
+            updateUI();
+            generateFood();
+            draw();
+            startBtn.disabled = false;
+            startBtn.textContent = 'Start ' + LEVELS[gameState.currentLevel].name;
+        }
+
+        function gameOver() {
+            gameState.gameRunning = false;
+            clearInterval(gameState.gameLoop);
+            
+            const overlay = document.createElement('div');
+            overlay.className = 'game-over';
+            overlay.innerHTML = `
+                <h2>💀 Game Over! 💀</h2>
+                <p>Level: ${LEVELS[gameState.currentLevel].name}</p>
+                <p>Score: ${gameState.score} / ${LEVELS[gameState.currentLevel].target}</p>
+                <button onclick="restartLevel(this.parentElement)">Try Again</button>
+                <button onclick="resetGame(); this.parentElement.remove();">Reset Game</button>
+            `;
+            document.body.appendChild(overlay);
+        }
+
+        function restartLevel(overlay) {
+            overlay.remove();
+            gameState.score = 0;
+            resetSnake();
+            updateUI();
+            generateFood();
+            draw();
+            startBtn.disabled = false;
+            startBtn.textContent = 'Start ' + LEVELS[gameState.currentLevel].name;
+        }
+
+        function resetGame() {
+            clearInterval(gameState.gameLoop);
+            gameState = {
+                snake: [{ x: 600, y: 200 }],
+                direction: { x: 0, y: 0 },
+                food: { x: 0, y: 0 },
+                score: 0,
+                currentLevel: 0,
+                gameRunning: false,
+                gameLoop: null
+            };
+            
+            // Remove any overlays
+            document.querySelectorAll('.game-over, .level-complete').forEach(el => el.remove());
+            
+            updateUI();
+            generateFood();
+            draw();
+            startBtn.disabled = false;
+            startBtn.textContent = 'Start Game';
+        }
+
+        function resetSnake() {
+            gameState.snake = [{ x: 200, y: 200 }];
+            gameState.direction = { x: 0, y: 0 };
+        }
+
+        function updateUI() {
+            scoreElement.textContent = gameState.score;
+            levelElement.textContent = LEVELS[gameState.currentLevel].name;
+            targetElement.textContent = LEVELS[gameState.currentLevel].target;
+        }
+
+        // Initialize the game when page loads
+        initGame();
+    </script>
+</body>
+</html>
